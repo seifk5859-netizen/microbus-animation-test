@@ -121,16 +121,16 @@ self.addEventListener(
 						}
 					}
 				}
-				let cached = await cache.match(event.request);
+				try {
+				return await fetchAndCache(event, cache, isCacheable);
+			} catch (e) {
+				let cached = await cache.match(event.request, {ignoreSearch: true});
 				if (cached != null) {
-					if (ENSURE_CROSSORIGIN_ISOLATION_HEADERS) {
-						cached = ensureCrossOriginIsolationHeaders(cached);
-					}
+					if (ENSURE_CROSSORIGIN_ISOLATION_HEADERS) cached = ensureCrossOriginIsolationHeaders(cached);
 					return cached;
 				}
-				// Try network if don't have it in cache.
-				const response = await fetchAndCache(event, cache, isCacheable);
-				return response;
+				throw e;
+			}
 			})());
 		} else if (ENSURE_CROSSORIGIN_ISOLATION_HEADERS) {
 			event.respondWith((async () => {
