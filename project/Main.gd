@@ -35,6 +35,13 @@ var lineup_chars: Array = []
 var lineup_idx := -1
 var lineup_on := false
 var cam_offset := Vector3.ZERO
+var cam_mode := "chase"
+var wheels: Array = []
+var wheel_spin := 0.0
+var steer_angle := 0.0
+var steering_rim: Node3D
+var steering_base := Transform3D.IDENTITY
+var drive_buttons := {}
 const AU3 := [
 	["business_male_03", "Business Male 03"], ["male_adult_06", "Male Adult 06"],
 	["male_adult_08", "Male Adult 08"], ["male_adult_09", "Male Adult 09"],
@@ -174,6 +181,9 @@ func _ready() -> void:
 	if glass_pass: glass_pass_y = glass_pass.position.y
 	sliding_door = car_inst.find_child("SlidingDoor_R", true, false)
 	if sliding_door: sliding_x = sliding_door.position.x
+	steering_rim = car_inst.find_child("sw_steer_rim", true, false)
+	if steering_rim: steering_base = steering_rim.transform
+	_build_wheels()
 	# speakers / pack / key props (AU4 assets, placed approx in cabin; labelled test)
 	_add_glb("res://assets/speakers.glb", Vector3(0, -0.09, 0.33), 0.01) # board centre lands rear cabin
 	_add_glb("res://assets/pack.glb", Vector3(0.05, 1.02, 1.62), 1.0)
@@ -203,9 +213,31 @@ func _ready() -> void:
 	smoke.direction = Vector3(0, 1, -0.4); smoke.spread = 18; smoke.initial_velocity_min = 0.3
 	smoke.initial_velocity_max = 0.7; smoke.scale_amount_min = 0.03; smoke.scale_amount_max = 0.09
 	smoke.position = Vector3(0.58, 1.55, 1.28); car.add_child(smoke)
-	cam = Camera3D.new(); cam.fov = 60; add_child(cam)
+	cam = Camera3D.new(); cam.fov = 62; cam.near = 0.03; add_child(cam)
 	_build_ui()
 	set_status("جاهز يسطا: دوّر بالمفتاح واسوق، واسحب للكاميرا الحرة.")
+
+func _build_wheels() -> void:
+	# Static wheels are merged into body meshes in car.glb; overlay exact-size
+	# rotating wheels (r=0.363m from measured AABB) just outboard to cover them.
+	for spec in [[0.86, 1.32, true], [-0.86, 1.32, true], [0.86, -1.27, false], [-0.86, -1.27, false]]:
+		var pivot := Node3D.new(); pivot.position = Vector3(spec[0], 0.363, spec[1]); car.add_child(pivot)
+		var spinner := Node3D.new(); pivot.add_child(spinner)
+		var tire := MeshInstance3D.new(); var tm := CylinderMesh.new()
+		tm.top_radius = 0.363; tm.bottom_radius = 0.363; tm.height = 0.24; tm.radial_segments = 28
+		tire.mesh = tm; tire.material_override = mat(Color(0.05,0.05,0.06), 0.95)
+		tire.rotation_degrees.z = 90; spinner.add_child(tire)
+		var side := 1.0 if spec[0] > 0 else -1.0
+		var hub := MeshInstance3D.new(); var hm := CylinderMesh.new()
+		hm.top_radius = 0.20; hm.bottom_radius = 0.20; hm.height = 0.255; hm.radial_segments = 20
+		hub.mesh = hm; hub.material_override = mat(Color(0.72,0.74,0.76), 0.35)
+		hub.rotation_degrees.z = 90; spinner.add_child(hub)
+		for i in 5:
+			var spoke := box(spinner, Vector3(side*0.135, 0, 0), Vector3(0.03, 0.34, 0.075), Color(0.25,0.26,0.28))
+			spoke.rotation_degrees.x = i * 72.0
+			spoke.position = Vector3(side*0.135, sin(deg_to_rad(i*72.0))*0.0, 0)
+		var cap := sphere(spinner, Vector3(side*0.14,0,0), 0.055, Color(0.15,0.15,0.16))
+		wheels.append({"pivot": pivot, "spinner": spinner, "front": spec[2]})
 
 func _add_glb(path: String, pos: Vector3, s: float) -> Node3D:
 	var sc: PackedScene = load(path); var inst = sc.instantiate()
@@ -253,10 +285,10 @@ func _build_ui() -> void:
 	scroll.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	var vp := get_viewport().get_visible_rect().size
 	var panel_w: float = clamp(vp.x * 0.52, 230.0, 330.0)
-	scroll.offset_top = 214; scroll.offset_right = panel_w; scroll.offset_bottom = -100; layer.add_child(scroll)
+	scroll.offset_top = 150; scroll.offset_right = panel_w; scroll.offset_bottom = -100; layer.add_child(scroll)
 	var vb := VBoxContainer.new(); vb.custom_minimum_size.x = panel_w - 14; scroll.add_child(vb)
 	var toggle := Button.new(); toggle.theme = theme; toggle.text = "الأزرار"
-	toggle.set_anchors_preset(Control.PRESET_TOP_LEFT); toggle.position = Vector2(6, 158)
+	toggle.set_anchors_preset(Control.PRESET_TOP_LEFT); toggle.position = Vector2(6, 104)
 	toggle.custom_minimum_size = Vector2(120, 48); layer.add_child(toggle)
 	toggle.pressed.connect(func(): scroll.visible = not scroll.visible)
 	var defs := [
@@ -272,8 +304,11 @@ func _build_ui() -> void:
 		[" باب الركاب الجرار", "_anim_sliding"], [" ركوب الركاب", "_anim_boarding"],
 		[" نزول ودفع عند الشباك", "_anim_alighting"], [" راكب أمامي واحد + فلوس", "_anim_front"],
 		[" كشك المورا", "_anim_kiosk"],
-		[" كل الشخصيات الـ13", "_anim_lineup"], [" الشخصية اللي بعدها", "_anim_lineup_next"], [" كاميرا سواق", "_cam_driver"],
-		[" كاميرا بره", "_cam_out"], [" رجّع العربية", "_reset_car"],
+		[" كل الشخصيات الـ13", "_anim_lineup"], [" الشخصية اللي بعدها", "_anim_lineup_next"], [" كاميرا مطاردة ورا", "_cam_chase"], [" كاميرا جوه عين السواق", "_cam_driver"],
+		[" كاميرا جنب السواق", "_cam_beside"], [" كاميرا جوه ورا", "_cam_cabin"],
+		[" كاميرا بره قدام", "_cam_front"], [" كاميرا فوق", "_cam_top"],
+		[" كاميرا حرة + زوم", "_cam_free"], [" زوم +", "_zoom_in"], [" زوم -", "_zoom_out"],
+		[" رجّع العربية", "_reset_car"],
 	]
 	for d in defs:
 		var b := Button.new(); b.text = d[0]; b.custom_minimum_size.y = 52; b.layout_direction = Control.LAYOUT_DIRECTION_RTL
@@ -281,44 +316,91 @@ func _build_ui() -> void:
 		b.pressed.connect(Callable(self, d[1])); vb.add_child(b)
 	# touch driving
 	var drive := HBoxContainer.new(); drive.theme = theme; drive.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	drive.offset_left = -340; drive.offset_top = -90; drive.offset_right = -10; drive.offset_bottom = -10
+	drive.offset_left = -430; drive.offset_top = -120; drive.offset_right = -8; drive.offset_bottom = -8
 	layer.add_child(drive)
 	for d in [["◀", "left"], ["▶", "right"], ["فرامل", "brake"], ["بنزين", "gas"]]:
-		var b := Button.new(); b.text = d[0]; b.custom_minimum_size = Vector2(78, 72)
+		var b := Button.new(); b.text = d[0]; b.custom_minimum_size = Vector2(100, 104); b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_size_override("font_size", 20)
-		var key: String = d[1]
-		b.button_down.connect(func(): touch[key] = true)
-		b.button_up.connect(func(): touch[key] = false)
+		var key: String = d[1]; drive_buttons[key] = b
+		b.button_down.connect(func(): touch[key] = true; b.modulate = Color(1.4,1.4,1.4))
+		b.button_up.connect(func(): touch[key] = false; b.modulate = Color.WHITE)
 		drive.add_child(b)
+
+func step_driving(delta: float, gas: bool, brake: bool, left: bool, right: bool) -> void:
+	if gas and not engine_on:
+		engine_on = true; set_status("دارت تلقائي مع البنزين ✅")
+	if gas:
+		speed = min(speed + (7.5 if speed >= 0 else 12.0) * delta, 26.0)
+	elif brake:
+		speed = max(speed - (13.0 if speed > 0.2 else 5.0) * delta, -7.0)
+	else:
+		speed = move_toward(speed, 0.0, 2.2 * delta)
+	var steer_target := ((1.0 if left else 0.0) - (1.0 if right else 0.0)) * 0.55
+	steer_angle = move_toward(steer_angle, steer_target, 2.4 * delta)
+	steer = steer_angle
+	if abs(speed) > 0.02:
+		# bicycle model: wheelbase 2.59m (measured axle z 1.32 / -1.27)
+		car.rotation.y += speed / 2.59 * tan(steer_angle) * delta
+		car.position += car.transform.basis.z * speed * delta
+		car.position.x = clamp(car.position.x, -80, 80)
+		car.position.z = clamp(car.position.z, -185, 185)
+	wheel_spin += speed / 0.363 * delta
+	for w in wheels:
+		w.spinner.rotation.x = wheel_spin
+		if w.front: w.pivot.rotation.y = steer_angle
+	if steering_rim:
+		steering_rim.transform = steering_base
+		steering_rim.rotate_object_local(Vector3(0,0,1), -steer_angle * 2.2)
 
 func _process(delta: float) -> void:
 	var gas = Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or touch.gas
 	var brake = Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or touch.brake
 	var left = Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or touch.left
 	var right = Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or touch.right
-	if gas and engine_on: speed = min(speed + 9.0 * delta, 26.0)
-	elif gas and not engine_on: set_status("دوّر العربية بالمفتاح الأول يسطا ")
-	elif brake: speed = max(speed - 14.0 * delta, -6.0)
-	else: speed = move_toward(speed, 0.0, 3.5 * delta)
-	steer = move_toward(steer, (1.0 if left else 0.0) - (1.0 if right else 0.0), 3.0 * delta)
-	if abs(speed) > 0.05:
-		car.rotation.y += steer * delta * clamp(speed / 9.0, -1.2, 1.2) * 0.55
-		car.position += car.transform.basis.z * speed * delta # car model faces +Z
-		car.position.x = clamp(car.position.x, -60, 60)
-		car.position.z = clamp(car.position.z, -180, 180)
-	if speed_label: speed_label.text = "السرعة %d — المحرك %s — السجاير %d" % [int(abs(speed) * 3.6), "شغال" if engine_on else "مطفي", pack_count]
-	var target := car.position + cam_offset + Vector3(0, 1.3, 0)
-	cam.position = target + Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch)) * cam_dist
-	cam.look_at(target)
+	step_driving(delta, gas, brake, left, right)
+	if speed_label: speed_label.text = "السرعة %d كم/س — المحرك %s — السجاير %d" % [int(abs(speed) * 3.6), "شغال" if engine_on else "مطفي", pack_count]
+	_update_camera(delta)
+
+func _update_camera(_delta: float) -> void:
+	var fwd := car.transform.basis.z; var rgt := car.transform.basis.x
+	match cam_mode:
+		"driver":
+			cam.position = car.position + rgt*0.45 + Vector3(0,1.56,0) + fwd*1.38
+			cam.look_at(cam.position + fwd*10 + Vector3(0,-0.4,0))
+		"beside":
+			cam.position = car.position + rgt*-0.20 + Vector3(0,1.58,0) + fwd*0.85
+			cam.look_at(cam.position + fwd*10 + rgt*0.8 + Vector3(0,-0.5,0))
+		"cabin":
+			cam.position = car.position + Vector3(0,1.62,0) + fwd*-1.55
+			cam.look_at(cam.position + fwd*10 + Vector3(0,-0.7,0))
+		"chase":
+			var want := car.position - fwd*10.5 + Vector3(0,4.2,0)
+			cam.position = cam.position.lerp(want, 0.12) if cam.position.length() > 0.1 else want
+			cam.look_at(car.position + fwd*6 + Vector3(0,1.2,0))
+		"front":
+			cam.position = car.position + fwd*9 + rgt*5 + Vector3(0,3.0,0)
+			cam.look_at(car.position + Vector3(0,1.1,0))
+		"top":
+			cam.position = car.position + Vector3(0,24,0) - fwd*2
+			cam.look_at(car.position, fwd)
+		_: # free orbit + zoom, follows car
+			var target := car.position + cam_offset + Vector3(0, 1.3, 0)
+			cam.position = target + Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch)) * cam_dist
+			cam.look_at(target)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT: dragging = event.pressed
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP: cam_dist = clamp(cam_dist - 1.0, 3.0, 30.0)
-		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN: cam_dist = clamp(cam_dist + 1.0, 3.0, 30.0)
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP: cam_mode = "free"; cam_dist = clamp(cam_dist - 1.0, 3.0, 32.0)
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN: cam_mode = "free"; cam_dist = clamp(cam_dist + 1.0, 3.0, 32.0)
 	if event is InputEventMouseMotion and dragging:
 		cam_yaw -= event.relative.x * 0.008
 		cam_pitch = clamp(cam_pitch + event.relative.y * 0.006, -0.1, 1.25)
+	if event is InputEventMagnifyGesture:
+		cam_mode = "free"; cam_dist = clamp(cam_dist / event.factor, 3.0, 32.0)
+	if event is InputEventKey and event.pressed and event.keycode == KEY_C:
+		var modes := ["chase","driver","beside","cabin","front","top","free"]
+		cam_mode = modes[(modes.find(cam_mode) + 1) % modes.size()]; set_status("كاميرا: " + cam_mode)
 	if event is InputEventScreenDrag:
 		cam_yaw -= event.relative.x * 0.008
 		cam_pitch = clamp(cam_pitch + event.relative.y * 0.006, -0.1, 1.25)
@@ -480,8 +562,16 @@ func _anim_lineup_next() -> void:
 	cam_offset = ch.root.position - car.position; cam_yaw = 1.57; cam_pitch = 0.18; cam_dist = 3.4
 	set_status("شخصية %d من 13: %s" % [lineup_idx + 1, AU3[lineup_idx][1]])
 
-func _cam_driver() -> void: cam_offset = Vector3.ZERO; cam_yaw = 3.14; cam_pitch = 0.18; cam_dist = 4.5
-func _cam_out() -> void: cam_offset = Vector3.ZERO; cam_yaw = 0.7; cam_pitch = 0.35; cam_dist = 11.0
+func _cam_chase() -> void: cam_mode = "chase"; set_status("كاميرا مطاردة ورا العربية")
+func _cam_driver() -> void: cam_mode = "driver"; set_status("كاميرا جوه من عين السواق")
+func _cam_beside() -> void: cam_mode = "beside"; set_status("كاميرا جنب السواق")
+func _cam_cabin() -> void: cam_mode = "cabin"; set_status("كاميرا جوه من ورا")
+func _cam_front() -> void: cam_mode = "front"; set_status("كاميرا خارجية قدام")
+func _cam_top() -> void: cam_mode = "top"; set_status("كاميرا من فوق")
+func _cam_free() -> void: cam_mode = "free"; cam_offset = Vector3.ZERO; set_status("كاميرا حرة: اسحب للف، وقرّب بصابعين أو عجلة الماوس للزوم")
+func _cam_out() -> void: _cam_chase()
+func _zoom_in() -> void: cam_mode = "free"; cam_dist = clamp(cam_dist - 2.0, 3.0, 32.0)
+func _zoom_out() -> void: cam_mode = "free"; cam_dist = clamp(cam_dist + 2.0, 3.0, 32.0)
 func _reset_car() -> void:
 	car.position = Vector3.ZERO; car.rotation = Vector3.ZERO; speed = 0
 	set_status("رجعت العربية لمكانها")

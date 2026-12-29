@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = 'v4-20261229';
+const CACHE_VERSION = '1798574225|4275925';
 /** @type {string} */
 const CACHE_PREFIX = 'ميكروباص مصر - ت-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
@@ -21,7 +21,7 @@ const CACHEABLE_FILES = ["index.wasm","index.pck"];
 const FULL_CACHE = CACHED_FILES.concat(CACHEABLE_FILES);
 
 self.addEventListener('install', (event) => {
-	event.waitUntil(self.skipWaiting().then(() => caches.open(CACHE_NAME)).then((cache) => cache.addAll(CACHED_FILES)));
+	event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CACHED_FILES)));
 });
 
 self.addEventListener('activate', (event) => {
@@ -121,16 +121,16 @@ self.addEventListener(
 						}
 					}
 				}
-				try {
-				return await fetchAndCache(event, cache, isCacheable);
-			} catch (e) {
-				let cached = await cache.match(event.request, {ignoreSearch: true});
+				let cached = await cache.match(event.request);
 				if (cached != null) {
-					if (ENSURE_CROSSORIGIN_ISOLATION_HEADERS) cached = ensureCrossOriginIsolationHeaders(cached);
+					if (ENSURE_CROSSORIGIN_ISOLATION_HEADERS) {
+						cached = ensureCrossOriginIsolationHeaders(cached);
+					}
 					return cached;
 				}
-				throw e;
-			}
+				// Try network if don't have it in cache.
+				const response = await fetchAndCache(event, cache, isCacheable);
+				return response;
 			})());
 		} else if (ENSURE_CROSSORIGIN_ISOLATION_HEADERS) {
 			event.respondWith((async () => {
