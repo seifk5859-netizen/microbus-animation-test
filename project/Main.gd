@@ -295,7 +295,7 @@ func _process(delta: float) -> void:
 	steer = move_toward(steer, (1.0 if left else 0.0) - (1.0 if right else 0.0), 3.0 * delta)
 	if abs(speed) > 0.05:
 		car.rotation.y += steer * delta * clamp(speed / 9.0, -1.2, 1.2) * 0.55
-		car.position += -car.transform.basis.z * speed * delta
+		car.position += car.transform.basis.z * speed * delta # car model faces +Z
 		car.position.x = clamp(car.position.x, -60, 60)
 		car.position.z = clamp(car.position.z, -180, 180)
 	if speed_label: speed_label.text = "السرعة: %d كم/س   |   المحرك: %s   |   سجاير العلبة: %d" % [int(abs(speed) * 3.6), "شغال" if engine_on else "مطفي", pack_count]
