@@ -454,7 +454,7 @@ func _anim_front() -> void:
 func _anim_kiosk() -> void:
 	cam_offset = Vector3(7.5, 0, -6) - car.position; cam_yaw = -1.57; cam_pitch = 0.22; cam_dist = 6.0
 	tween_arm_dirs(kiosk_seller, "R", Vector3(-0.30, -0.45, 0.85), Vector3(-0.10, 0.55, 0.60))
-	set_status("كشك «المورا» والبائع Male Adult 15 واقف ورا الكاونتر")
+	set_status("كشك المورا والبائع واقف ورا الكاونتر")
 
 func _anim_lineup() -> void:
 	if lineup_chars.is_empty():

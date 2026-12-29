@@ -90,7 +90,16 @@ body {
 	z-index: 1;
 }
 		</style>
-		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+		<script>
+(function(){var V='v4-20261229';try{
+ if(localStorage.getItem('mbver')!==V && 'caches' in window){
+  localStorage.setItem('mbver',V);
+  Promise.all([caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k)}))}),
+   ('serviceWorker' in navigator)?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve()
+  ]).then(function(){ if(!sessionStorage.getItem('mbreloaded')){sessionStorage.setItem('mbreloaded','1');location.reload();} });
+ }}catch(e){}})();
+</script>
+<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 <link rel="manifest" href="index.manifest.json">
 <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0b1220}#canvas{display:block;width:100vw!important;height:100dvh!important}#status{color:#fff;font-family:sans-serif}</style>
@@ -112,7 +121,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":1,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":13237136,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":1,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":13237120,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
