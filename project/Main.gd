@@ -179,13 +179,18 @@ func _ready() -> void:
 	money_node = Node3D.new(); money_node.position = Vector3(0.0, 0.78, 1.05); car.add_child(money_node)
 	# real Rocketbox characters (hero driver + AU3 Egyptian-clothed)
 	driver = make_character(car, "hero_male_adult_17", Vector3(0.45, -0.12, 1.02), 0, "driver")
+	# driver cap (hero wears a cap) attached to head bone
+	var hatt := BoneAttachment3D.new(); hatt.bone_name = "Bip01 Head"; driver.skel.add_child(hatt)
+	var crown := sphere(hatt, Vector3(0, 0.16, 0.01), 0.115, Color(0.48, 0.50, 0.54)); crown.scale = Vector3(1, 0.62, 1.05)
+	var brim := box(hatt, Vector3(0, 0.115, 0.16), Vector3(0.17, 0.018, 0.13), Color(0.42, 0.44, 0.48))
+	brim.rotation_degrees.x = 8
 	front_passenger = make_character(car, "male_adult_06", Vector3(-0.60, -0.12, 1.02), 0, "seated")
 	var back_files := ["female_adult_01", "male_adult_14", "female_adult_06", "business_male_03"]
 	var back_pos := [Vector3(-0.52, -0.12, 0.15), Vector3(0.52, -0.12, 0.15), Vector3(-0.52, -0.12, -0.75), Vector3(0.52, -0.12, -0.75)]
 	for i in back_files.size():
 		seated_passengers.append(make_character(car, back_files[i], back_pos[i], 0, "seated"))
 	passenger = make_character(self, "male_adult_09", Vector3(2.0, 0, 1.05), -90, "standing")
-	kiosk_seller = make_character(self, "male_adult_15", Vector3(7.55, 0, -6), -90, "standing")
+	kiosk_seller = make_character(self, "male_adult_15", Vector3(7.95, 0.18, -6), -90, "standing")
 	# lineup of all 13 AU3 characters (hidden until button)
 	lineup_root = Node3D.new(); add_child(lineup_root)
 	for i in AU3.size():
@@ -226,16 +231,10 @@ func _build_road() -> void:
 		sphere(self, Vector3(-5.2, 5.3, i * 28.0), 0.16, Color(1, 0.9, 0.6))
 
 func _build_kiosk() -> void:
-	var k := Node3D.new(); k.position = Vector3(7.5, 0, -6); k.rotation_degrees.y = 90; add_child(k)
-	box(k, Vector3(0, 0.55, -0.35), Vector3(2.6, 1.1, 0.9), Color(0.25, 0.45, 0.6)) # counter
-	box(k, Vector3(0, 1.1, 0.75), Vector3(2.6, 2.2, 0.12), Color(0.2, 0.38, 0.52)) # back wall
-	box(k, Vector3(0, 2.35, 0), Vector3(2.9, 0.15, 1.9), Color(0.75, 0.2, 0.15))
-	box(k, Vector3(0, 0.72, -0.82), Vector3(2.2, 0.75, 0.04), Color(0.9, 0.85, 0.7))
-	for i in range(8):
-		box(k, Vector3(-0.95 + i * 0.27, 0.72, -0.88), Vector3(0.2, 0.32, 0.05),
-			Color.from_hsv(fmod(i * 0.13, 1.0), 0.75, 0.9))
-	var lab := Label3D.new(); lab.text = "كشك المورا"; lab.font_size = 128; lab.pixel_size = 0.0022; lab.rotation_degrees.y = 180
-	lab.position = Vector3(0, 2.05, -0.9); lab.modulate = Color.WHITE; lab.outline_size = 12; k.add_child(lab)
+	# exact AU4 «كشك المورا» model (sign/awning/shelves/fridge), not simplified boxes
+	var inst = load("res://assets/kiosk_almora.glb").instantiate()
+	inst.position = Vector3(7.6, 0.18, -6); inst.rotation_degrees.y = -90
+	add_child(inst)
 
 func set_status(t: String) -> void:
 	if status: status.text = t
