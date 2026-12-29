@@ -28,6 +28,23 @@ var smoke: CPUParticles3D
 var pack_count := 20
 var touch := {"gas": false, "brake": false, "left": false, "right": false}
 var busy := false
+var seated_passengers: Array = []
+var kiosk_seller: Dictionary
+var lineup_root: Node3D
+var lineup_chars: Array = []
+var lineup_idx := -1
+var lineup_on := false
+var cam_offset := Vector3.ZERO
+const AU3 := [
+	["business_male_03", "Business Male 03"], ["male_adult_06", "Male Adult 06"],
+	["male_adult_08", "Male Adult 08"], ["male_adult_09", "Male Adult 09"],
+	["male_adult_14", "Male Adult 14"], ["male_adult_15", "Male Adult 15"],
+	["police_male_01", "Police Male 01 (رجالي)"],
+	["female_adult_01", "Female Adult 01"], ["female_adult_02", "Female Adult 02"],
+	["female_adult_06", "Female Adult 06"], ["female_adult_10", "Female Adult 10"],
+	["female_adult_13", "Female Adult 13"],
+	["police_male_01_f", "Police Male 01 (نسخة تانية)"],
+]
 
 func mat(c: Color, rough := 0.8) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; return m
@@ -45,31 +62,97 @@ func sphere(parent: Node, pos: Vector3, r: float, c: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new(); var s := SphereMesh.new(); s.radius = r; s.height = r * 2
 	mi.mesh = s; mi.material_override = mat(c, 0.6); mi.position = pos; parent.add_child(mi); return mi
 
-func make_person(parent: Node, pos: Vector3, shirt: Color, skin := Color(0.72, 0.52, 0.38)) -> Dictionary:
-	var root := Node3D.new(); root.position = pos; parent.add_child(root)
-	capsule(root, Vector3(0, 0.55, 0), 0.21, 0.85, shirt) # torso
-	sphere(root, Vector3(0, 1.18, 0), 0.16, skin) # head
-	sphere(root, Vector3(0, 1.27, 0.02), 0.155, Color(0.08, 0.06, 0.05)) # hair cap-ish
-	# mouth marker
-	box(root, Vector3(0, 1.12, -0.15), Vector3(0.07, 0.015, 0.01), Color(0.45, 0.2, 0.18))
-	var arms := {}
-	for side in [-1, 1]:
-		var shoulder := Node3D.new(); shoulder.position = Vector3(0.26 * side, 0.88, 0); root.add_child(shoulder)
-		var upper := capsule(shoulder, Vector3(0, -0.22, 0), 0.07, 0.5, shirt)
-		var elbow := Node3D.new(); elbow.position = Vector3(0, -0.44, 0); shoulder.add_child(elbow)
-		capsule(elbow, Vector3(0, -0.2, 0), 0.06, 0.46, skin)
-		var hand := Node3D.new(); hand.position = Vector3(0, -0.44, 0); elbow.add_child(hand)
-		box(hand, Vector3(0, -0.05, 0), Vector3(0.09, 0.14, 0.035), skin) # palm
-		for f in range(4): # fingers, each curls via hand scale trick not needed; static curled tips
-			box(hand, Vector3(-0.033 + f * 0.022, -0.14, -0.01), Vector3(0.016, 0.07, 0.016), skin)
-		box(hand, Vector3(0.055 * side, -0.07, -0.02), Vector3(0.018, 0.07, 0.018), skin) # thumb
-		shoulder.rotation_degrees = Vector3(-55, 0, 12 * side)
-		elbow.rotation_degrees = Vector3(-25, 0, 0)
-		arms[side] = {"shoulder": shoulder, "elbow": elbow, "hand": hand}
-	for side in [-1, 1]: # seated legs forward (-Z)
-		var leg := capsule(root, Vector3(0.13 * side, 0.12, -0.28), 0.09, 0.62, Color(0.15, 0.18, 0.3))
-		leg.rotation_degrees = Vector3(80, 0, 0)
-	return {"root": root, "arms": arms}
+const CHAR_TEX := {"business_male_03":{"m020_head":"business_male_03_Business_Male_03_head.webp","m020_body":"business_male_03_Business_Male_03_body.webp","m020_opacity":"business_male_03_m020_opacity_color.webp"},"female_adult_01":{"f001_head":"female_adult_01_Female_Adult_01_head.webp","f001_opacity":"female_adult_01_Female_Adult_01_opacity.webp","f001_body":"female_adult_01_Female_Adult_01_body.webp"},"female_adult_02":{"f002_head":"female_adult_02_Female_Adult_02_head.webp","f002_body":"female_adult_02_Female_Adult_02_body.webp","f002_opacity":"female_adult_02_Female_Adult_02_opacity.webp"},"female_adult_06":{"f202_head":"female_adult_06_Female_Adult_06_head.webp","f202_opacity":"female_adult_06_Female_Adult_06_opacity.webp","f202_body":"female_adult_06_Female_Adult_06_body.webp"},"female_adult_10":{"f201_body":"female_adult_10_Female_Adult_10_body.webp","f201_head":"female_adult_10_Female_Adult_10_head.webp","f201_opacity":"female_adult_10_Female_Adult_10_opacity.webp"},"female_adult_13":{"f019_head":"female_adult_13_Female_Adult_13_head.webp","f019_opacity":"female_adult_13_Female_Adult_13_opacity.webp","f019_body":"female_adult_13_Female_Adult_13_body.webp"},"hero_male_adult_17":{"m022_head":"hero_male_adult_17_m022_head_color.webp","m022_body":"hero_male_adult_17_m022_body_color.webp"},"male_adult_06":{"m011_head":"male_adult_06_Male_Adult_06_head.webp","m011_body":"male_adult_06_Male_Adult_06_body.webp","m011_opacity":"male_adult_06_m011_opacity_color.webp"},"male_adult_08":{"m014_head":"male_adult_08_Male_Adult_08_head.webp","m014_body":"male_adult_08_Male_Adult_08_body.webp","m014_opacity":"male_adult_08_m014_opacity_color.webp"},"male_adult_09":{"m017_head":"male_adult_09_Male_Adult_09_head.webp","m017_opacity":"male_adult_09_m017_opacity_color.webp","m017_body":"male_adult_09_Male_Adult_09_body.webp"},"male_adult_14":{"m012_head":"male_adult_14_Male_Adult_14_head.webp","m012_body":"male_adult_14_Male_Adult_14_body.webp"},"male_adult_15":{"m204_head":"male_adult_15_Male_Adult_15_head.webp","m204_body":"male_adult_15_Male_Adult_15_body.webp"},"police_male_01":{"m220_head":"police_male_01_Police_Male_01_head.webp","m220_body":"police_male_01_Police_Male_01_body.webp","m220_equipment":"police_male_01_m220_equipment_color.webp","m220_pistol":"police_male_01_m220_pistol_color.webp"},"police_male_01_f":{"m220_head":"police_male_01_f_Police_Male_01_head.webp","m220_body":"police_male_01_f_Police_Male_01_body.webp","m220_equipment":"police_male_01_f_Police_Male_01_equipment.webp","m220_pistol":"police_male_01_f_m220_pistol_color.webp"}}
+var _mat_cache := {}
+
+func make_character(parent: Node, file: String, pos: Vector3, rot_y: float, pose: String) -> Dictionary:
+	var root := Node3D.new(); root.position = pos; root.rotation_degrees.y = rot_y; parent.add_child(root)
+	var inst = load("res://assets/chars/%s.glb" % file).instantiate(); root.add_child(inst)
+	# textures stripped from GLB for size; re-apply 512px webp at runtime
+	for mi in inst.find_children("*", "MeshInstance3D", true, false):
+		for si in mi.mesh.get_surface_count():
+			var mat: Material = mi.mesh.surface_get_material(si)
+			if mat and CHAR_TEX.get(file, {}).has(mat.resource_name):
+				var key: String = file + "/" + mat.resource_name
+				if not _mat_cache.has(key):
+					var m2: BaseMaterial3D = mat.duplicate()
+					m2.albedo_texture = load("res://assets/chars/" + CHAR_TEX[file][mat.resource_name])
+					if mat.resource_name.contains("opacity"):
+						m2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						m2.cull_mode = BaseMaterial3D.CULL_DISABLED
+					_mat_cache[key] = m2
+				mi.set_surface_override_material(si, _mat_cache[key])
+	var skels = inst.find_children("*", "Skeleton3D", true, false)
+	var sk: Skeleton3D = skels[0]
+	var bones := {}; var rest := {}
+	for i in sk.get_bone_count():
+		bones[sk.get_bone_name(i)] = i
+		rest[i] = sk.get_bone_pose_rotation(i)
+	var person := {"root": root, "skel": sk, "bones": bones, "rest": rest, "file": file}
+	pose_character(person, pose)
+	return person
+
+func aim(person: Dictionary, bone: String, child: String, dir: Vector3) -> void:
+	var sk: Skeleton3D = person.skel
+	sk.force_update_all_bone_transforms()
+	var idx: int = person.bones[bone]; var cidx: int = person.bones[child]
+	var cur := (sk.get_bone_global_pose(cidx).origin - sk.get_bone_global_pose(idx).origin).normalized()
+	var target := dir.normalized()
+	if cur.dot(target) > 0.9999: return
+	var arc: Quaternion
+	if cur.dot(target) < -0.9999:
+		arc = Quaternion(cur.cross(Vector3.UP).normalized(), PI)
+	else:
+		arc = Quaternion(cur, target)
+	var b := sk.get_bone_global_pose(idx).basis.orthonormalized()
+	var parent_idx := sk.get_bone_parent(idx)
+	var pb := Basis.IDENTITY
+	if parent_idx >= 0: pb = sk.get_bone_global_pose(parent_idx).basis.orthonormalized()
+	var q := (pb.inverse() * (Basis(arc) * b)).get_rotation_quaternion()
+	sk.set_bone_pose_rotation(idx, q)
+	sk.force_update_all_bone_transforms()
+
+func pose_arms(person: Dictionary, lu: Vector3, lf: Vector3, ru: Vector3, rf: Vector3) -> void:
+	aim(person, "Bip01 L UpperArm", "Bip01 L Forearm", lu)
+	aim(person, "Bip01 L Forearm", "Bip01 L Hand", lf)
+	aim(person, "Bip01 R UpperArm", "Bip01 R Forearm", ru)
+	aim(person, "Bip01 R Forearm", "Bip01 R Hand", rf)
+
+func pose_character(person: Dictionary, pose: String) -> void:
+	var sk: Skeleton3D = person.skel
+	for i in sk.get_bone_count(): sk.set_bone_pose_rotation(i, person.rest[i])
+	if pose == "driver" or pose == "seated":
+		for side in ["L", "R"]:
+			var sx := 0.10 if side == "L" else -0.10
+			aim(person, "Bip01 %s Thigh" % side, "Bip01 %s Calf" % side, Vector3(sx, -0.18, 1.0))
+			aim(person, "Bip01 %s Calf" % side, "Bip01 %s Foot" % side, Vector3(sx * 0.4, -1.0, 0.10))
+	if pose == "driver":
+		pose_arms(person, Vector3(-0.12, -0.38, 1), Vector3(0.05, 0.14, 1), Vector3(0.12, -0.38, 1), Vector3(-0.05, 0.14, 1))
+	elif pose == "seated":
+		pose_arms(person, Vector3(0.28, -1, 0.18), Vector3(-0.15, -0.30, 1), Vector3(-0.28, -1, 0.18), Vector3(0.15, -0.30, 1))
+	else: # standing
+		pose_arms(person, Vector3(0.20, -1, 0.06), Vector3(-0.06, -0.90, 0.40), Vector3(-0.20, -1, 0.06), Vector3(0.06, -0.90, 0.40))
+
+func tween_arm_dirs(person: Dictionary, side: String, upper: Vector3, fore: Vector3, dur := 0.7) -> Tween:
+	var sk: Skeleton3D = person.skel
+	var ui: int = person.bones["Bip01 %s UpperArm" % side]
+	var fi: int = person.bones["Bip01 %s Forearm" % side]
+	var start_u := sk.get_bone_pose_rotation(ui); var start_f := sk.get_bone_pose_rotation(fi)
+	aim(person, "Bip01 %s UpperArm" % side, "Bip01 %s Forearm" % side, upper)
+	aim(person, "Bip01 %s Forearm" % side, "Bip01 %s Hand" % side, fore)
+	var end_u := sk.get_bone_pose_rotation(ui); var end_f := sk.get_bone_pose_rotation(fi)
+	sk.set_bone_pose_rotation(ui, start_u); sk.set_bone_pose_rotation(fi, start_f)
+	var tw := create_tween()
+	tw.tween_method(func(t: float):
+		sk.set_bone_pose_rotation(ui, start_u.slerp(end_u, t))
+		sk.set_bone_pose_rotation(fi, start_f.slerp(end_f, t)), 0.0, 1.0, dur)
+	return tw
+
+func attach_to_hand(person: Dictionary, side: String, node: Node3D) -> void:
+	var att := BoneAttachment3D.new()
+	att.bone_name = "Bip01 %s Hand" % side
+	person.skel.add_child(att); att.add_child(node)
+	node.position = Vector3(0, 0.10, 0.02)
 
 func _ready() -> void:
 	var sun := DirectionalLight3D.new(); sun.rotation_degrees = Vector3(-50, -35, 0)
@@ -90,30 +173,40 @@ func _ready() -> void:
 	sliding_door = car_inst.find_child("SlidingDoor_R", true, false)
 	if sliding_door: sliding_x = sliding_door.position.x
 	# speakers / pack / key props (AU4 assets, placed approx in cabin; labelled test)
-	_add_glb("res://assets/speakers.glb", Vector3(0, 0.1, 1.2), 0.01)
-	_add_glb("res://assets/pack.glb", Vector3(0.35, 1.02, -1.55), 0.5)
-	key_node = _add_glb("res://assets/key.glb", Vector3(-0.42, 0.92, -1.45), 0.6)
-	money_node = Node3D.new(); money_node.position = Vector3(1.15, 0.75, -1.1); car.add_child(money_node)
-	# people: driver left, ONE front passenger, fare passenger outside right window
-	driver = make_person(car, Vector3(-0.42, 0.55, -0.75), Color(0.2, 0.35, 0.65))
-	front_passenger = make_person(car, Vector3(0.85, 0.55, -0.75), Color(0.65, 0.3, 0.2))
-	passenger = make_person(self, Vector3(2.0, 0.35, -0.8), Color(0.25, 0.55, 0.3))
-	passenger.root.rotation_degrees.y = -90
-	for c in passenger.root.get_children():
-		if c is MeshInstance3D and c.position.y < 0.2:
-			c.rotation_degrees = Vector3.ZERO; c.position.y = -0.25
-	# cigarette + lighter in driver right hand area
-	cig = box(driver.arms[1].hand, Vector3(0, -0.16, -0.03), Vector3(0.012, 0.012, 0.09), Color.WHITE)
-	cig.visible = false
-	lighter = box(driver.arms[-1].hand, Vector3(0, -0.15, -0.02), Vector3(0.035, 0.07, 0.02), Color(0.8, 0.15, 0.15))
-	lighter.visible = false
+	_add_glb("res://assets/speakers.glb", Vector3(0, -0.09, 0.33), 0.01) # board centre lands rear cabin
+	_add_glb("res://assets/pack.glb", Vector3(0.05, 1.02, 1.62), 1.0)
+	key_node = _add_glb("res://assets/key.glb", Vector3(0.42, 0.92, 1.52), 0.6)
+	money_node = Node3D.new(); money_node.position = Vector3(0.0, 0.78, 1.05); car.add_child(money_node)
+	# real Rocketbox characters (hero driver + AU3 Egyptian-clothed)
+	driver = make_character(car, "hero_male_adult_17", Vector3(0.45, -0.12, 1.02), 0, "driver")
+	front_passenger = make_character(car, "male_adult_06", Vector3(-0.60, -0.12, 1.02), 0, "seated")
+	var back_files := ["female_adult_01", "male_adult_14", "female_adult_06", "business_male_03"]
+	var back_pos := [Vector3(-0.52, -0.12, 0.15), Vector3(0.52, -0.12, 0.15), Vector3(-0.52, -0.12, -0.75), Vector3(0.52, -0.12, -0.75)]
+	for i in back_files.size():
+		seated_passengers.append(make_character(car, back_files[i], back_pos[i], 0, "seated"))
+	passenger = make_character(self, "male_adult_09", Vector3(2.0, 0, 1.05), -90, "standing")
+	kiosk_seller = make_character(self, "male_adult_15", Vector3(7.55, 0, -6), -90, "standing")
+	# lineup of all 13 AU3 characters (hidden until button)
+	lineup_root = Node3D.new(); add_child(lineup_root)
+	for i in AU3.size():
+		var ch = make_character(lineup_root, AU3[i][0], Vector3(-6.8, 0, -7.2 + i * 1.2), 90, "standing")
+		var lab := Label3D.new(); lab.text = AU3[i][1]; lab.font_size = 48; lab.pixel_size = 0.0016
+		lab.position = Vector3(0, 2.05, 0); lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lab.modulate = Color.WHITE; lab.outline_size = 10; ch.root.add_child(lab)
+		lineup_chars.append(ch)
+	lineup_root.visible = false; lineup_root.process_mode = Node.PROCESS_MODE_DISABLED
+	# cigarette in driver LEFT hand (window side), lighter in right
+	cig = box(self, Vector3.ZERO, Vector3(0.012, 0.012, 0.09), Color.WHITE); cig.visible = false
+	remove_child(cig); attach_to_hand(driver, "L", cig)
+	lighter = box(self, Vector3.ZERO, Vector3(0.035, 0.07, 0.02), Color(0.8, 0.15, 0.15)); lighter.visible = false
+	remove_child(lighter); attach_to_hand(driver, "R", lighter)
 	smoke = CPUParticles3D.new(); smoke.amount = 40; smoke.lifetime = 1.6; smoke.emitting = false
 	smoke.direction = Vector3(0, 1, -0.4); smoke.spread = 18; smoke.initial_velocity_min = 0.3
 	smoke.initial_velocity_max = 0.7; smoke.scale_amount_min = 0.03; smoke.scale_amount_max = 0.09
-	smoke.position = Vector3(-0.42, 1.75, -0.95); car.add_child(smoke)
+	smoke.position = Vector3(0.58, 1.55, 1.28); car.add_child(smoke)
 	cam = Camera3D.new(); cam.fov = 60; add_child(cam)
 	_build_ui()
-	set_status("جاهز يسطا: دوّر بالمفتاح، اسوق WASD أو أزرار اللمس، اسحب للكاميرا الحرة. الأنيميشنات إجرائية للتجربة.")
+	set_status("جاهز يسطا: شخصيات حقيقية — السواق البطل Male Adult 17 + 13 شخصية AU3. دوّر بالمفتاح واسوق، وزرار 👥 يعرض كل الشخصيات.")
 
 func _add_glb(path: String, pos: Vector3, s: float) -> Node3D:
 	var sc: PackedScene = load(path); var inst = sc.instantiate()
@@ -133,14 +226,15 @@ func _build_road() -> void:
 		sphere(self, Vector3(-5.2, 5.3, i * 28.0), 0.16, Color(1, 0.9, 0.6))
 
 func _build_kiosk() -> void:
-	var k := Node3D.new(); k.position = Vector3(7.5, 0, -6); k.rotation_degrees.y = -90; add_child(k)
-	box(k, Vector3(0, 1.1, 0), Vector3(2.6, 2.2, 1.6), Color(0.25, 0.45, 0.6))
+	var k := Node3D.new(); k.position = Vector3(7.5, 0, -6); k.rotation_degrees.y = 90; add_child(k)
+	box(k, Vector3(0, 0.55, -0.35), Vector3(2.6, 1.1, 0.9), Color(0.25, 0.45, 0.6)) # counter
+	box(k, Vector3(0, 1.1, 0.75), Vector3(2.6, 2.2, 0.12), Color(0.2, 0.38, 0.52)) # back wall
 	box(k, Vector3(0, 2.35, 0), Vector3(2.9, 0.15, 1.9), Color(0.75, 0.2, 0.15))
-	box(k, Vector3(0, 1.35, -0.82), Vector3(2.2, 0.9, 0.04), Color(0.9, 0.85, 0.7))
+	box(k, Vector3(0, 0.72, -0.82), Vector3(2.2, 0.75, 0.04), Color(0.9, 0.85, 0.7))
 	for i in range(8):
-		box(k, Vector3(-0.95 + i * 0.27, 1.15, -0.88), Vector3(0.2, 0.32, 0.05),
+		box(k, Vector3(-0.95 + i * 0.27, 0.72, -0.88), Vector3(0.2, 0.32, 0.05),
 			Color.from_hsv(fmod(i * 0.13, 1.0), 0.75, 0.9))
-	var lab := Label3D.new(); lab.text = "كشك المورا"; lab.font_size = 128; lab.pixel_size = 0.004
+	var lab := Label3D.new(); lab.text = "كشك المورا"; lab.font_size = 128; lab.pixel_size = 0.0022; lab.rotation_degrees.y = 180
 	lab.position = Vector3(0, 2.05, -0.9); lab.modulate = Color.WHITE; lab.outline_size = 12; k.add_child(lab)
 
 func set_status(t: String) -> void:
@@ -150,7 +244,7 @@ func _build_ui() -> void:
 	var layer := CanvasLayer.new(); add_child(layer)
 	var top := PanelContainer.new(); top.set_anchors_preset(Control.PRESET_TOP_WIDE); layer.add_child(top)
 	var tv := VBoxContainer.new(); top.add_child(tv)
-	var title := Label.new(); title.text = "ميكروباص مصر — تجربة كل الأنيميشن (إجرائي للتجربة)  |  اسحب = كاميرا حرة، عجلة = زوم"
+	var title := Label.new(); title.text = "ميكروباص مصر — شخصيات حقيقية Rocketbox + أنيميشن إجرائي  |  اسحب = كاميرا حرة، عجلة = زوم"
 	title.add_theme_font_size_override("font_size", 20); tv.add_child(title)
 	status = Label.new(); status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; tv.add_child(status)
 	speed_label = Label.new(); tv.add_child(speed_label)
@@ -169,7 +263,8 @@ func _build_ui() -> void:
 		["🚪 باب السواق من بره", "_anim_driver_door_out"], ["🚪 باب السواق من جوه", "_anim_driver_door_in"],
 		["🚐 باب الركاب الجرار", "_anim_sliding"], ["🧍 ركوب الركاب", "_anim_boarding"],
 		["🧍 نزول ودفع عند الشباك", "_anim_alighting"], ["👤 راكب أمامي واحد + فلوس", "_anim_front"],
-		["🏪 كشك المورا", "_anim_kiosk"], ["🎥 كاميرا سواق", "_cam_driver"],
+		["🏪 كشك المورا", "_anim_kiosk"],
+		["👥 كل الشخصيات الـ13", "_anim_lineup"], ["🔁 الشخصية اللي بعدها", "_anim_lineup_next"], ["🎥 كاميرا سواق", "_cam_driver"],
 		["🎥 كاميرا بره", "_cam_out"], ["↺ رجّع العربية", "_reset_car"],
 	]
 	for d in defs:
@@ -204,7 +299,7 @@ func _process(delta: float) -> void:
 		car.position.x = clamp(car.position.x, -60, 60)
 		car.position.z = clamp(car.position.z, -180, 180)
 	if speed_label: speed_label.text = "السرعة: %d كم/س   |   المحرك: %s   |   سجاير العلبة: %d" % [int(abs(speed) * 3.6), "شغال" if engine_on else "مطفي", pack_count]
-	var target := car.position + Vector3(0, 1.3, 0)
+	var target := car.position + cam_offset + Vector3(0, 1.3, 0)
 	cam.position = target + Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch)) * cam_dist
 	cam.look_at(target)
 
@@ -220,21 +315,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		cam_yaw -= event.relative.x * 0.008
 		cam_pitch = clamp(cam_pitch + event.relative.y * 0.006, -0.1, 1.25)
 
-func tween_arm(person: Dictionary, side: int, shoulder_deg: Vector3, elbow_deg: Vector3, dur := 0.7) -> Tween:
-	var tw := create_tween().set_parallel(true)
-	tw.tween_property(person.arms[side].shoulder, "rotation_degrees", shoulder_deg, dur)
-	tw.tween_property(person.arms[side].elbow, "rotation_degrees", elbow_deg, dur)
-	return tw
-
 func wait(t: float) -> void: await get_tree().create_timer(t).timeout
 
 func _anim_ignition() -> void:
 	if busy: return; busy = true
 	set_status("المفتاح بيخش ويلف… وبعدها الزجاج ينزل لوحده")
-	await tween_arm(driver, 1, Vector3(-75, -20, 0), Vector3(-15, 0, 0)).finished
+	await tween_arm_dirs(driver, "R", Vector3(0.10, -0.30, 1), Vector3(0, 0.05, 1)).finished
 	if key_node:
 		var tw := create_tween()
-		tw.tween_property(key_node, "position:z", key_node.position.z - 0.12, 0.5)
+		tw.tween_property(key_node, "position:z", key_node.position.z + 0.12, 0.5)
 		tw.tween_property(key_node, "rotation_degrees:z", 55.0, 0.6)
 		await tw.finished
 	engine_on = true; set_status("العربية دارت ✅ الزجاج بينزل لوحده لأكتر من النص")
@@ -245,7 +334,7 @@ func _anim_ignition_off() -> void:
 	if key_node:
 		var tw := create_tween()
 		tw.tween_property(key_node, "rotation_degrees:z", 0.0, 0.5)
-		tw.tween_property(key_node, "position:z", key_node.position.z + 0.12, 0.5)
+		tw.tween_property(key_node, "position:z", key_node.position.z - 0.12, 0.5)
 	set_status("بطّلت وشلت المفتاح")
 
 func _anim_window_down() -> void:
@@ -267,19 +356,19 @@ func _anim_window_pass() -> void:
 func _anim_pack() -> void:
 	if pack_count <= 0: set_status("العلبة خلصت يسطا"); return
 	pack_count -= 1; cig.visible = true
-	tween_arm(driver, 1, Vector3(-80, -25, 0), Vector3(-30, 0, 0))
+	tween_arm_dirs(driver, "R", Vector3(0.20, -0.35, 1), Vector3(-0.20, 0.25, 1))
 	set_status("خد سيجارة من العلبة اللي نايمة على التابلوه، فاضل %d من 20" % pack_count)
 
 func _anim_smoke() -> void:
 	if busy: return; busy = true; cig.visible = true; lighter.visible = true
 	set_status("السيجارة في البوق، بيولّع بالولاعة وهي في بوقه…")
-	await tween_arm(driver, 1, Vector3(-105, -35, 0), Vector3(-95, 0, 0)).finished
-	await tween_arm(driver, -1, Vector3(-95, 30, 0), Vector3(-80, 0, 0)).finished
+	await tween_arm_dirs(driver, "L", Vector3(-0.45, -0.75, 0.55), Vector3(-0.55, 0.90, 0.30)).finished
+	await tween_arm_dirs(driver, "R", Vector3(0.45, -0.75, 0.55), Vector3(0.55, 0.90, 0.30)).finished
 	smoke.emitting = true; set_status("بيشفط… الجمرة مولعة")
 	await wait(1.4)
 	set_status("إيده راحت تستريح على الشباك متنية لجوه وبينفخ")
-	await tween_arm(driver, -1, Vector3(-55, 0, 12), Vector3(-25, 0, 0)).finished
-	await tween_arm(driver, 1, Vector3(-35, 0, -55), Vector3(-70, 0, 0)).finished
+	await tween_arm_dirs(driver, "R", Vector3(0.12, -0.38, 1), Vector3(-0.05, 0.14, 1)).finished
+	await tween_arm_dirs(driver, "L", Vector3(1.0, -0.20, 0.15), Vector3(-0.55, 0.50, 0.35)).finished
 	await wait(1.6); smoke.emitting = false; lighter.visible = false; busy = false
 
 func show_money(denoms: Array) -> void:
@@ -292,10 +381,11 @@ func show_money(denoms: Array) -> void:
 
 func fare(pay: Array, change: Array, label: String) -> void:
 	if busy: return; busy = true
-	passenger.root.position = Vector3(2.0, 0.35, -0.8) + car.position
-	show_money(pay); set_status(label + " — الزبون واقف عند شباك يمين السواق وبيمد إيده")
-	await tween_arm(passenger, -1, Vector3(-85, 0, 0), Vector3(-10, 0, 0)).finished
-	await tween_arm(driver, 1, Vector3(-70, -45, 0), Vector3(-20, 0, 0)).finished
+	passenger.root.position = Vector3(2.0, 0, 1.05) + car.position
+	passenger.root.rotation_degrees.y = -90; pose_character(passenger, "standing")
+	show_money(pay); set_status(label + " — الزبون واقف عند شباك السواق وبيمد إيده")
+	await tween_arm_dirs(passenger, "L", Vector3(0.15, -0.15, 1), Vector3(0, -0.05, 1)).finished
+	await tween_arm_dirs(driver, "L", Vector3(0.90, -0.25, 0.45), Vector3(0.95, 0, 0.30)).finished
 	await wait(0.6)
 	if change.size() > 0:
 		show_money(change); set_status("السواق بيرد الباقي: " + str(change))
@@ -311,24 +401,24 @@ func _anim_fare100() -> void: fare([100], [50, 20, 20], "دفع 100 والباق
 func _anim_fare55() -> void: fare([5, 5], [], "دفع 5+5 بالظبط")
 func _anim_money_grips() -> void:
 	show_money([5, 10, 20, 50, 100])
-	tween_arm(driver, 1, Vector3(-85, -30, 0), Vector3(-45, 0, 0))
-	tween_arm(passenger, -1, Vector3(-85, 0, 0), Vector3(-45, 0, 0))
+	tween_arm_dirs(driver, "R", Vector3(0.30, -0.50, 0.80), Vector3(0.10, 0.75, 0.55))
+	tween_arm_dirs(passenger, "L", Vector3(-0.30, -0.50, 0.80), Vector3(-0.10, 0.75, 0.55))
 	set_status("كل العملات: 5 و10 و20 و50 و100 من ملفك، مسكة صوابع حوالين الورقة")
 
 func _anim_cassette() -> void:
 	set_status("إيد السواق على الكاسيت: راديو… أغاني… تقليب… وبتلف بكرة الصوت وترجع للدريكسيون")
-	tween_arm(driver, 1, Vector3(-80, -20, 0), Vector3(-20, 0, 0))
+	tween_arm_dirs(driver, "R", Vector3(0.15, -0.40, 1), Vector3(0, 0.10, 1))
 
 func _anim_speakers() -> void:
-	cam_yaw = 3.4; cam_pitch = 0.45; cam_dist = 8.0
+	cam_offset = Vector3.ZERO; cam_yaw = 0.3; cam_pitch = 0.45; cam_dist = 8.0
 	set_status("عدة الصوت ورا: لوح 2 دائري + 4 بيضاوي وبازوكا، من غير تداخل في الكرسي")
 
 func _anim_driver_door_out() -> void:
 	set_status("فتح باب السواق من المقبض بره وركوب (إجرائي للتجربة)")
-	tween_arm(driver, -1, Vector3(-70, 0, 30), Vector3(-30, 0, 0))
+	tween_arm_dirs(driver, "L", Vector3(1.0, -0.35, 0.30), Vector3(0.70, -0.20, 0.60))
 func _anim_driver_door_in() -> void:
 	set_status("قفل باب السواق من المقبض جوه (إجرائي للتجربة)")
-	tween_arm(driver, -1, Vector3(-60, 0, 45), Vector3(-55, 0, 0))
+	tween_arm_dirs(driver, "L", Vector3(1.0, -0.35, 0.30), Vector3(-0.40, 0.30, 0.70))
 
 func _anim_sliding() -> void:
 	if sliding_door:
@@ -338,8 +428,12 @@ func _anim_sliding() -> void:
 
 func _anim_boarding() -> void:
 	_anim_sliding()
-	passenger.root.position = car.position + Vector3(2.4, 0.35, 0.6)
-	var tw := create_tween(); tw.tween_property(passenger.root, "position", car.position + Vector3(0.7, 0.55, 0.8), 1.6)
+	passenger.root.position = car.position + Vector3(-2.4, 0, -0.2)
+	passenger.root.rotation_degrees.y = 90; pose_character(passenger, "standing")
+	var tw := create_tween(); tw.tween_property(passenger.root, "position", car.position + Vector3(-1.35, 0, -0.2), 1.2)
+	tw.tween_callback(func():
+		passenger.root.position = car.position + Vector3(0.0, -0.12, -0.35)
+		passenger.root.rotation_degrees.y = 0; pose_character(passenger, "seated"))
 	set_status("الركاب بيركبوا من الباب الجرار بحركات متنوعة (تجربة إجرائية)")
 
 func _anim_alighting() -> void:
@@ -350,10 +444,29 @@ func _anim_front() -> void:
 	set_status("راكب واحد بس جنب السواق، والكرسي اللي جنب السواق مباشرة عليه الفلوس")
 
 func _anim_kiosk() -> void:
-	cam_yaw = -1.2; cam_dist = 13.0; set_status("كشك «المورا» على الرصيف")
+	cam_offset = Vector3(7.5, 0, -6) - car.position; cam_yaw = -1.57; cam_pitch = 0.22; cam_dist = 6.0
+	tween_arm_dirs(kiosk_seller, "R", Vector3(-0.30, -0.45, 0.85), Vector3(-0.10, 0.55, 0.60))
+	set_status("كشك «المورا» والبائع Male Adult 15 واقف ورا الكاونتر")
 
-func _cam_driver() -> void: cam_yaw = 3.14; cam_pitch = 0.18; cam_dist = 4.5
-func _cam_out() -> void: cam_yaw = 0.7; cam_pitch = 0.35; cam_dist = 11.0
+func _anim_lineup() -> void:
+	lineup_on = not lineup_on
+	lineup_root.visible = lineup_on
+	lineup_root.process_mode = Node.PROCESS_MODE_INHERIT if lineup_on else Node.PROCESS_MODE_DISABLED
+	if lineup_on:
+		cam_offset = Vector3(-6.8, 0, 0) - car.position; cam_yaw = 1.57; cam_pitch = 0.28; cam_dist = 15.0
+		set_status("كل الشخصيات الـ13 AU3 واقفين صف واحد على الرصيف (الظابط موجود بنسختين من الملفات)")
+	else:
+		_cam_out(); set_status("خفيت صف الشخصيات")
+
+func _anim_lineup_next() -> void:
+	if not lineup_on: _anim_lineup()
+	lineup_idx = (lineup_idx + 1) % AU3.size()
+	var ch: Dictionary = lineup_chars[lineup_idx]
+	cam_offset = ch.root.position - car.position; cam_yaw = 1.57; cam_pitch = 0.18; cam_dist = 3.4
+	set_status("شخصية %d من 13: %s" % [lineup_idx + 1, AU3[lineup_idx][1]])
+
+func _cam_driver() -> void: cam_offset = Vector3.ZERO; cam_yaw = 3.14; cam_pitch = 0.18; cam_dist = 4.5
+func _cam_out() -> void: cam_offset = Vector3.ZERO; cam_yaw = 0.7; cam_pitch = 0.35; cam_dist = 11.0
 func _reset_car() -> void:
 	car.position = Vector3.ZERO; car.rotation = Vector3.ZERO; speed = 0
 	set_status("رجعت العربية لمكانها")
