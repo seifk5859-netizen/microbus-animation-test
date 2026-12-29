@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1798572795|4288098';
+const CACHE_VERSION = '1798573059|3826249';
 /** @type {string} */
 const CACHE_PREFIX = 'ميكروباص مصر - ت-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
